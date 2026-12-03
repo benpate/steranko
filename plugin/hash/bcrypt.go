@@ -43,8 +43,9 @@ func (bc BCrypt) HashPassword(plaintext string) (hashedValue string, err error) 
 // what one crafted hash can cost the server at seconds instead of hours.
 const MaximumCost = 15
 
-// CompareHashedPassword checks that a hashedValue value matches the plaintext password.
-func (bc BCrypt) CompareHashedPassword(hashedValue string, plaintext string) (OK bool, rehash bool) {
+// CompareHashedPassword checks that a hashedValue value matches the plaintext password.  Any value
+// that bcrypt.Cost can parse is recognized, and is never HashResultUnrecognized.
+func (bc BCrypt) CompareHashedPassword(hashedValue string, plaintext string) HashResult {
 
 	const location = "steranko.plugin.hash.BCrypt.CompareHashedPassword"
 
@@ -54,40 +55,34 @@ func (bc BCrypt) CompareHashedPassword(hashedValue string, plaintext string) (OK
 	cost, err := bcrypt.Cost([]byte(hashedValue))
 
 	if err != nil {
-		// A value that is not a bcrypt hash cannot match one.
-		return false, false
+		// A value that bcrypt cannot parse belongs to some other hasher
+		return HashResultUnrecognized
 	}
 
-	// RULE: Refuse a cost the server cannot afford. Treating it as a non-match keeps this
-	// function's FALSE, FALSE contract rather than inventing a failure mode for callers to
-	// handle, and no signin could have completed at that cost regardless.
+	// RULE: Refuse a cost the server cannot afford. The value is still a bcrypt value, so it
+	// is a HashResultMismatch, which stops every later hasher from judging it.
 	if affordable := bc.maximumCost(); cost > affordable {
 		derp.Report(derp.Internal(location, "Refusing to verify a password hash that declares an unaffordable bcrypt cost", cost, affordable))
-		return false, false
+		return HashResultMismatch
 	}
 
 	// Trim password to 72 characters, which is the maximum length that bcrypt will accept.
 	// https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword
 	plaintext = maxlength(plaintext, 72)
 
-	// Try to validate the password.  If it cannot be matched, then return failure.
+	// Try to validate the password.  A malformed salt or hash fails here too, and is still a HashResultMismatch.
 	if err := bcrypt.CompareHashAndPassword([]byte(hashedValue), []byte(plaintext)); err != nil {
-		// FALSE, FALSE means that the password is not OK.
-		return false, false
+		return HashResultMismatch
 	}
 
 	if cost != int(bc) {
-		// TRUE, TRUE means that the password is OK, but is stored at a different
-		// cost than currently configured, so it needs to be re-hashed.  This
-		// converges storage on the configured cost in BOTH directions: it
-		// upgrades weaker hashes after the cost is raised, and it retires
-		// more-expensive legacy hashes (with their slower comparisons) after
-		// the cost is lowered.
-		return true, true
+		// Re-hashing converges storage on the configured cost in BOTH directions: it upgrades
+		// weaker hashes after a raise, and retires slower ones after a cut.
+		return HashResultMatchRehash
 	}
 
-	// TRUE, FALSE means that the password is OK, and doesn't need to be re-hashed
-	return true, false
+	// Open sesame.
+	return HashResultMatch
 }
 
 // maximumCost returns the highest stored cost this hasher will verify: MaximumCost, or the

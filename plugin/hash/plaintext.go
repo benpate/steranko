@@ -15,15 +15,26 @@ func (p Plaintext) HashPassword(password string) (string, error) {
 	return password, nil
 }
 
-// CompareHashedPassword checks that a ciphertext value matches the plaintext password.
-func (p Plaintext) CompareHashedPassword(ciphertext string, plaintext string) (OK bool, rehash bool) {
+// CompareHashedPassword checks that a ciphertext value matches the plaintext password.  A mismatch
+// is HashResultUnrecognized, because any string could be a plaintext value.
+func (p Plaintext) CompareHashedPassword(ciphertext string, plaintext string) HashResult {
+
+	// RULE: An account saved without a password stays closed
+	if ciphertext == "" {
+		return HashResultMismatch
+	}
+
+	// RULE: An empty password matches nothing
+	if plaintext == "" {
+		return HashResultMismatch
+	}
 
 	// Constant-time comparison avoids leaking how many leading characters match.
-	match := subtle.ConstantTimeCompare([]byte(ciphertext), []byte(plaintext)) == 1
+	if subtle.ConstantTimeCompare([]byte(ciphertext), []byte(plaintext)) != 1 {
+		return HashResultUnrecognized
+	}
 
-	// Rehash is unconditionally TRUE so that a stored plaintext "hash" is replaced the moment
-	// a real hasher is put in front of it. When Plaintext is itself the primary hasher, this
-	// costs a redundant re-hash and save on every signin -- acceptable, because Plaintext is
-	// for development only.
-	return match, true
+	// Always re-hash, so a stored plaintext value is replaced the moment a real hasher is put
+	// in front of it.  As the primary, this costs a redundant save on every signin.
+	return HashResultMatchRehash
 }

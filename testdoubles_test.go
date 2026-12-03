@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/benpate/derp"
+	"github.com/benpate/steranko/plugin/hash"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 )
@@ -12,6 +13,24 @@ import (
 // This file collects test doubles that are shared across several test files
 // in the steranko package. Keeping them in one place avoids redeclaration
 // collisions and keeps the individual test files focused on behavior.
+
+// resultHasher is a PasswordHasher that returns a fixed HashResult and counts its comparisons,
+// so that tests can drive every branch of PasswordService.ComparePassword.
+type resultHasher struct {
+	result   hash.HashResult
+	compares *int
+}
+
+func (resultHasher) ID() string { return "result" }
+
+func (resultHasher) HashPassword(plaintext string) (string, error) {
+	return "result:" + plaintext, nil
+}
+
+func (h resultHasher) CompareHashedPassword(_ string, _ string) hash.HashResult {
+	*h.compares++
+	return h.result
+}
 
 // rejectAllRule is a PasswordRule that rejects every password. It is used to
 // confirm that ValidatePassword consults the configured rules.

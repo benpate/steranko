@@ -1,6 +1,7 @@
 package steranko
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/benpate/derp"
@@ -66,5 +67,44 @@ func FuzzAuthenticate(f *testing.F) {
 		} else {
 			require.Empty(t, accounts, "a missing account must never be created")
 		}
+	})
+}
+
+// FuzzAuthenticate_StoredHashIsNotAPassword confirms, for any password, that signing in with its
+// stored bcrypt hash is refused and saves nothing, while the password itself still signs in.
+func FuzzAuthenticate_StoredHashIsNotAPassword(f *testing.F) {
+
+	f.Add("correct horse")
+	f.Add("x")
+	f.Add(" ")
+	f.Add("\x00")
+	f.Add("\xff\xfe")
+	f.Add("pässwörd-ünïcödé")
+	f.Add(strings.Repeat("a", 72))
+	f.Add(strings.Repeat("a", 100))
+	f.Add("$2a$04$")
+
+	f.Fuzz(func(t *testing.T, password string) {
+
+		// An empty password never reaches the hashers, which FuzzAuthenticate covers
+		if password == "" {
+			t.Skip()
+		}
+
+		stored, err := hash.BCrypt(4).HashPassword(password)
+		require.NoError(t, err)
+
+		accounts := map[string]string{"alice@example.com": stored}
+		s, spy := newAccountsSteranko(accounts, hash.BCrypt(4), hash.Plaintext{})
+
+		// RULE: The stored hash is not the password
+		err = s.authenticate("alice@example.com", stored, s.userService.New())
+		require.True(t, derp.IsUnauthorized(err), "the stored hash of %q signed in: got code %d", password, derp.ErrorCode(err))
+		require.Zero(t, spy.saves, "a refused signin must not replace the password")
+		require.Equal(t, stored, accounts["alice@example.com"])
+
+		// The owner still signs in, and a hash at the configured cost is not re-saved
+		require.NoError(t, s.authenticate("alice@example.com", password, s.userService.New()))
+		require.Zero(t, spy.saves)
 	})
 }

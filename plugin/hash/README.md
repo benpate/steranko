@@ -13,6 +13,21 @@
 
 - **BCrypt silently truncates input to 72 bytes.** That is bcrypt's hard limit; both `HashPassword` and `CompareHashedPassword` trim to 72 so the two sides stay consistent. Don't rely on bytes beyond 72 contributing to the hash.
 
-- **`CompareHashedPassword` drives the cost-upgrade path.** BCrypt returns `rehash = true` when the stored hash's cost is below the configured cost, signaling Steranko to re-hash and re-save on signin. Plaintext always returns `rehash = true` so any plaintext password is upgraded the moment a real hasher is configured.
+- **`CompareHashedPassword` returns a `HashResult`, and `HashResultUnrecognized` is the only one that lets the next hasher try.** `HashResultMatch` and `HashResultMatchRehash` admit the password, `HashResultMismatch` refuses it and ends the comparison, and `HashResultUnrecognized` says the stored value is not in this hasher's format. The zero value is `HashResultMismatch`.
+
+  **BCrypt** recognizes any value `bcrypt.Cost` can parse:
+  - not parseable: `HashResultUnrecognized`
+  - cost above the ceiling, wrong password, or malformed salt or hash: `HashResultMismatch`
+  - right password at the configured cost: `HashResultMatch`
+  - right password at any other cost: `HashResultMatchRehash`
+
+  **Plaintext** has no format of its own:
+  - either value empty: `HashResultMismatch`
+  - equal: `HashResultMatchRehash`
+  - different: `HashResultUnrecognized`
+
+- **`CompareHashedPassword` drives the cost-upgrade path.** BCrypt returns `HashResultMatchRehash` when the stored hash's cost differs from the configured cost, signaling Steranko to re-hash and re-save on signin. Plaintext always returns `HashResultMatchRehash` so any plaintext password is upgraded the moment a real hasher is configured.
+
+- **Put `Plaintext` last in any chain.** It cannot tell its own values from anyone else's, so placed ahead of BCrypt it accepts a stored bcrypt hash typed in as the password.
 
 - **Plaintext comparison is constant-time** (`crypto/subtle.ConstantTimeCompare`) — kept even for the throwaway hasher so test timing matches production behavior.

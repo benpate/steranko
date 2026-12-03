@@ -18,12 +18,6 @@ func (s *Steranko) SetPassword(user User, plaintext string) error {
 // each of the configured password hashers.  See PasswordService.ComparePassword
 // for the full contract.
 func (s *Steranko) ComparePassword(plaintext string, hashedValue string) (bool, bool) {
-
-	// RULE: Disallow empty passwords
-	if plaintext == "" {
-		return false, false
-	}
-
 	return s.passwords.ComparePassword(plaintext, hashedValue)
 }
 

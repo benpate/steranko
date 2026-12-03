@@ -28,13 +28,18 @@ func (h countingHasher) HashPassword(plaintext string) (string, error) {
 	return "hashed:" + plaintext, nil
 }
 
-func (h countingHasher) CompareHashedPassword(hashedValue string, plaintext string) (bool, bool) {
+func (h countingHasher) CompareHashedPassword(hashedValue string, plaintext string) hash.HashResult {
 	*h.compares++
-	return hashedValue == "hashed:"+plaintext, false
+
+	if hashedValue == "hashed:"+plaintext {
+		return hash.HashResultMatch
+	}
+
+	return hash.HashResultMismatch
 }
 
-// failHashHasher is a test PasswordHasher whose HashPassword always fails, used
-// to exercise the decoy-hash fallback path.
+// failHashHasher is a test PasswordHasher whose HashPassword always fails, used to exercise
+// the decoy-hash fallback path.  Having made no hashes, it recognizes no stored value.
 type failHashHasher struct{}
 
 func (failHashHasher) ID() string { return "fail-hash" }
@@ -43,8 +48,8 @@ func (failHashHasher) HashPassword(plaintext string) (string, error) {
 	return "", errors.New("cannot hash")
 }
 
-func (failHashHasher) CompareHashedPassword(hashedValue string, plaintext string) (bool, bool) {
-	return false, false
+func (failHashHasher) CompareHashedPassword(hashedValue string, plaintext string) hash.HashResult {
+	return hash.HashResultUnrecognized
 }
 
 // captureReporter is a derp.Reporter that keeps every error reported to it.
@@ -126,6 +131,13 @@ func TestComparePassword(t *testing.T) {
 	// A value that matches no hasher: ok=false, update=false.
 	{
 		ok, update := s.ComparePassword("wrong-password", primaryHash)
+		require.False(t, ok)
+		require.False(t, update)
+	}
+
+	// The stored hash typed in as the password: BCrypt recognizes it, so Plaintext never sees it.
+	{
+		ok, update := s.ComparePassword(primaryHash, primaryHash)
 		require.False(t, ok)
 		require.False(t, update)
 	}
@@ -242,24 +254,27 @@ func TestAuthenticate_EmptyPassword(t *testing.T) {
 }
 
 // TestAuthenticate_EmptyPasswordAgainstBlankHash confirms that an empty password cannot
-// sign in to an account whose stored hash the hasher chain would accept for "".
+// sign in to an account with a blank stored value, whether or not the primary hasher alone would accept "".
 func TestAuthenticate_EmptyPasswordAgainstBlankHash(t *testing.T) {
 
-	// check seeds one account, confirms the hashers alone admit "", then confirms authenticate does not
-	check := func(name string, storedHash string, hashers ...PasswordHasher) {
+	// check seeds one account, confirms whether the primary hasher alone admits "", then confirms nothing else does
+	check := func(name string, storedHash string, primaryAdmits bool, hashers ...PasswordHasher) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
 
 			accounts := map[string]string{"blank@example.com": storedHash}
 			s, spy := newAccountsSteranko(accounts, hashers...)
 
-			// Without the guards, this chain would sign the account in
-			ok, _ := s.Passwords().ComparePassword("", storedHash)
-			require.True(t, ok, "precondition: the hasher chain must match an empty password")
+			// bcrypt genuinely matches "" against bcrypt(""), while Plaintext refuses an empty value itself
+			result := hashers[0].CompareHashedPassword(storedHash, "")
+			require.Equal(t, primaryAdmits, result == hash.HashResultMatch, "precondition: what the primary hasher alone does with an empty password")
 
-			// RULE: Steranko's own comparison refuses an empty password too
+			// RULE: Every comparison refuses an empty password, whatever the hashers would say
+			ok, _ := s.Passwords().ComparePassword("", storedHash)
+			require.False(t, ok, "PasswordService.ComparePassword must refuse an empty password")
+
 			ok, _ = s.ComparePassword("", storedHash)
-			require.False(t, ok, "ComparePassword must refuse an empty password")
+			require.False(t, ok, "Steranko.ComparePassword must refuse an empty password")
 
 			err := s.authenticate("blank@example.com", "", s.userService.New())
 
@@ -275,10 +290,52 @@ func TestAuthenticate_EmptyPasswordAgainstBlankHash(t *testing.T) {
 	blankBCrypt, err := hash.BCrypt(4).HashPassword("")
 	require.NoError(t, err)
 
-	check("Plaintext, nothing stored", "", hash.Plaintext{})
-	check("BCrypt with Plaintext fallback, nothing stored", "", hash.BCrypt(4), hash.Plaintext{})
-	check("BCrypt, stored hash of the empty string", blankBCrypt, hash.BCrypt(4))
-	check("BCrypt with Plaintext fallback, stored hash of the empty string", blankBCrypt, hash.BCrypt(4), hash.Plaintext{})
+	check("Plaintext, nothing stored", "", false, hash.Plaintext{})
+	check("BCrypt with Plaintext fallback, nothing stored", "", false, hash.BCrypt(4), hash.Plaintext{})
+	check("Plaintext with BCrypt fallback, nothing stored", "", false, hash.Plaintext{}, hash.BCrypt(4))
+	check("BCrypt, stored hash of the empty string", blankBCrypt, true, hash.BCrypt(4))
+	check("BCrypt with Plaintext fallback, stored hash of the empty string", blankBCrypt, true, hash.BCrypt(4), hash.Plaintext{})
+}
+
+// TestAuthenticate_StoredHashIsNotAPassword confirms that a stored bcrypt hash typed in as the
+// password is refused, that nothing is saved, and that the owner's real password still works.
+func TestAuthenticate_StoredHashIsNotAPassword(t *testing.T) {
+
+	// check seeds one account with a hash at storedCost, and signs in with the hash itself
+	check := func(name string, storedCost hash.BCrypt, hashers ...PasswordHasher) {
+		t.Helper()
+		t.Run(name, func(t *testing.T) {
+
+			stored, err := storedCost.HashPassword("correct horse")
+			require.NoError(t, err)
+
+			accounts := map[string]string{"alice@example.com": stored}
+			s, spy := newAccountsSteranko(accounts, hashers...)
+
+			// RULE: The stored hash is not the password, on any path that compares one
+			ok, rehash := s.ComparePassword(stored, stored)
+			require.False(t, ok, "Steranko.ComparePassword")
+			require.False(t, rehash)
+
+			ok, _ = s.Passwords().ComparePassword(stored, stored)
+			require.False(t, ok, "PasswordService.ComparePassword")
+
+			err = s.authenticate("alice@example.com", stored, s.userService.New())
+			require.Error(t, err)
+			assert.True(t, derp.IsUnauthorized(err), "got code %d", derp.ErrorCode(err))
+			assert.Zero(t, spy.saves, "a refused signin must not replace the password")
+			assert.Equal(t, stored, accounts["alice@example.com"], "the stored hash must not change")
+
+			// The owner is not locked out
+			require.NoError(t, s.authenticate("alice@example.com", "correct horse", s.userService.New()))
+		})
+	}
+
+	check("BCrypt with Plaintext fallback", 4, hash.BCrypt(4), hash.Plaintext{})
+	check("BCrypt with Plaintext fallback, stored at a lower cost", 4, hash.BCrypt(5), hash.Plaintext{})
+	check("BCrypt with Plaintext fallback, stored at a higher cost", 5, hash.BCrypt(4), hash.Plaintext{})
+	check("two BCrypt costs with Plaintext fallback", 5, hash.BCrypt(4), hash.BCrypt(5), hash.Plaintext{})
+	check("BCrypt alone", 4, hash.BCrypt(4))
 }
 
 // TestAuthenticate_BlankLookingPasswords confirms that the guard matches "" alone, so a

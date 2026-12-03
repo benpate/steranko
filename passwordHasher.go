@@ -1,5 +1,7 @@
 package steranko
 
+import "github.com/benpate/steranko/plugin/hash"
+
 // PasswordHasher handles all encryption functions for passwords.
 type PasswordHasher interface {
 
@@ -9,8 +11,7 @@ type PasswordHasher interface {
 	// HashPassword returns a hashed value that can be safely stored in a database.
 	HashPassword(plaintext string) (ciphertext string, err error)
 
-	// CompareHashedPassword checks that a plaintext password matches a stored ciphertext value.
-	// OK returns TRUE if the values match.  Rehash returns TRUE if the hashing criteria has
-	// changed and the password should be re-hashed and stored in its place.
-	CompareHashedPassword(ciphertext string, plaintext string) (OK bool, Rehash bool)
+	// CompareHashedPassword checks a plaintext password against a stored ciphertext value, and
+	// returns HashResultUnrecognized when the stored value is not in this hasher's format.
+	CompareHashedPassword(ciphertext string, plaintext string) hash.HashResult
 }

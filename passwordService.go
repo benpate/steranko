@@ -2,6 +2,7 @@ package steranko
 
 import (
 	"github.com/benpate/derp"
+	"github.com/benpate/steranko/plugin/hash"
 )
 
 // PasswordService owns an ordered chain of PasswordHashers, and every rule about
@@ -74,27 +75,34 @@ func (service PasswordService) SetPassword(user User, plaintext string) error {
 	return nil
 }
 
-// ComparePassword tries to validate the plaintext password and hashedValue using
-// each of the password hashers in sequence.  If the password matches THE PRIMARY
-// hasher, then this returns TRUE, FALSE.  If the password matches any of THE BACKUP
-// hashers, then this returns TRUE, TRUE — meaning the stored value must be re-hashed
-// with the primary.  If the password does not match any of the hashers, then this
-// returns FALSE, FALSE.
+// ComparePassword returns (match, rehash) from the first hasher that recognizes the hashedValue,
+// and refuses an empty password.  A match from any hasher but the primary is flagged for re-hashing.
 func (service PasswordService) ComparePassword(plaintext string, hashedValue string) (bool, bool) {
 
-	// Try each hashing algorithm in order.
+	// RULE: An empty password matches nothing, not even a stored hash of the empty string
+	if plaintext == "" {
+		return false, false
+	}
+
+	// Try each hashing algorithm in order, until one recognizes the stored value
 	for index, passwordHasher := range service.hashers {
 
-		// If the password matches, then return success.
-		if matches, update := passwordHasher.CompareHashedPassword(hashedValue, plaintext); matches {
+		switch passwordHasher.CompareHashedPassword(hashedValue, plaintext) {
 
-			// If we're using a deprecated hashing algorithm, then MUST update
-			if index > 0 {
-				update = true
-			}
+		case hash.HashResultMatch:
+			// A deprecated hashing algorithm MUST be replaced by the primary
+			return true, index > 0
 
-			// Yay!
-			return matches, update
+		case hash.HashResultMatchRehash:
+			return true, true
+
+		case hash.HashResultUnrecognized:
+			continue
+
+		default:
+			// RULE: The hasher that recognized the value has judged it, and no later hasher may
+			// overrule it.  Any HashResult this switch does not know refuses too.
+			return false, false
 		}
 	}
 
