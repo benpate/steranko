@@ -67,7 +67,7 @@ func (api *API) ValidatePassword(password string) (OK bool, message string) {
 
 // baseURL returns the configured range endpoint, defaulting to the production API.
 func (api *API) baseURL() string {
-	if api.BaseURL != "" {
+	if api != nil && api.BaseURL != "" {
 		return api.BaseURL
 	}
 
