@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/benpate/derp"
-	"github.com/benpate/derp/plugins"
+	"github.com/benpate/derp/reporters"
 	"github.com/benpate/steranko/plugin/hash"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,8 +67,8 @@ func captureReports(t *testing.T) *captureReporter {
 	t.Helper()
 
 	reporter := &captureReporter{}
-	derp.SetPlugins(reporter)
-	t.Cleanup(func() { derp.SetPlugins(plugins.JSON{}) })
+	derp.SetReporters(reporter)
+	t.Cleanup(func() { derp.SetReporters(reporters.JSON{}) })
 
 	return reporter
 }
@@ -397,7 +397,7 @@ func TestAuthenticate_LoadError(t *testing.T) {
 		err := s.authenticate("michael@jackson.com", "hee-hee", s.userService.New())
 
 		require.Error(t, err)
-		assert.True(t, derp.IsInternalServerError(err), "got code %d", derp.ErrorCode(err))
+		assert.True(t, derp.IsInternal(err), "got code %d", derp.ErrorCode(err))
 		assert.False(t, derp.IsUnauthorized(err))
 		assert.ErrorIs(t, err, spy.loadErr)
 		assert.Equal(t, "steranko.authenticate", derp.Location(err))

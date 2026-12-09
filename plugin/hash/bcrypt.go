@@ -27,7 +27,7 @@ func (bc BCrypt) HashPassword(plaintext string) (hashedValue string, err error) 
 	result, err := bcrypt.GenerateFromPassword([]byte(plaintext), int(bc))
 
 	if err != nil {
-		return "", derp.Wrap(err, location, "Error hashing plaintext", derp.WithInternalError())
+		return "", derp.Wrap(err, location, "Error hashing plaintext", derp.WithInternal())
 	}
 
 	return string(result), nil
