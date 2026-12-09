@@ -26,3 +26,9 @@
 - **Cookie names depend on TLS.** Secure requests use the `__Host-Authorization` prefix (domain-locked, HTTPS-only); plain HTTP uses `Authorization`. Signin and signout must agree on the name, which is why both route through `cookieName`.
 
 - **JWT methods are allow-listed to HMAC only** (`JWTValidMethods`: HS256/384/512). This blocks the `alg:none` and algorithm-confusion attacks; don't widen it without reason.
+
+- **A missing dependency refuses the request, and never panics.** `New(nil, nil)`, a zero `Steranko`, and a nil `*Steranko` all return errors. Every call to a service goes through `s.users()`, `s.keys()`, or `s.signins()` in [nilServices.go](nilServices.go), which stand in a service that fails closed, so never read `s.userService`, `s.keyService`, or `s.signinService` directly. A new exported method starts with a nil check on `s`, on its `echo.Context`, and on `ctx.Request()`, written out in plain sight because nilaway does not follow a helper. Get a User from `s.newUser()`, which reports a UserService that returned none.
+
+- **A nil hasher is never promoted around.** `NewPasswordService(nil, legacy)` puts the default hasher first and keeps `legacy` as a legacy hasher. Dropping the nil would make the legacy hasher the primary, and every new password would be stored in the old format.
+
+- **A typed nil still panics.** A nil pointer stored in a `UserService`, `PasswordHasher`, or `PasswordRule` value is not equal to nil, so no guard here catches it.

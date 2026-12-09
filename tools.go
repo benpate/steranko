@@ -121,5 +121,5 @@ func cookieName(request *http.Request) string {
 
 // isTLS returns TRUE if the given http.Request uses an SSL connection
 func isTLS(request *http.Request) bool {
-	return request.TLS != nil
+	return request != nil && request.TLS != nil
 }

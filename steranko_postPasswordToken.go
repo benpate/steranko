@@ -13,15 +13,23 @@ func (s *Steranko) PostPasswordToken(ctx echo.Context) error {
 
 	const location = "steranko.PostPasswordToken"
 
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return derp.Internal(location, "Steranko and Context must not be nil")
+	}
+
 	txn := SigninTransaction{}
 
 	if err := ctx.Bind(&txn); err != nil {
 		return derp.Wrap(err, location, "Error binding transaction parameters")
 	}
 
-	user := s.userService.New()
+	user, err := s.newUser()
 
-	if err := s.userService.Load(txn.Username, user); err != nil {
+	if err != nil {
+		return derp.Wrap(err, location, "Unable to create a User")
+	}
+
+	if err := s.users().Load(txn.Username, user); err != nil {
 
 		if derp.IsNotFound(err) {
 			return derp.Unauthorized(location, "Unauthorized")
@@ -30,7 +38,7 @@ func (s *Steranko) PostPasswordToken(ctx echo.Context) error {
 		return derp.Wrap(err, location, "Unable to load User account", txn.Username)
 	}
 
-	if err := s.userService.RequestPasswordReset(user); err != nil {
+	if err := s.users().RequestPasswordReset(user); err != nil {
 		return derp.Wrap(err, location, "Unable to send reset invitation")
 	}
 

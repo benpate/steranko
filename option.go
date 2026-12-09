@@ -21,7 +21,15 @@ func WithPasswordSchema(passwordSchema schema.Schema) Option {
 // list used when setting new passwords.
 func WithPasswordRules(passwordRules ...PasswordRule) Option {
 	return func(s *Steranko) {
-		s.passwordRules = append(s.passwordRules, passwordRules...)
+		for _, passwordRule := range passwordRules {
+
+			// RULE: A nil rule validates nothing, so it is left out
+			if passwordRule == nil {
+				continue
+			}
+
+			s.passwordRules = append(s.passwordRules, passwordRule)
+		}
 	}
 }
 
@@ -51,6 +59,12 @@ func WithPasswordService(passwords PasswordService) Option {
 // failed signin attempts.
 func WithSigninService(service SigninService) Option {
 	return func(s *Steranko) {
+
+		// RULE: A nil SigninService keeps the one already in place
+		if service == nil {
+			return
+		}
+
 		s.signinService = service
 	}
 }

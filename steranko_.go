@@ -36,6 +36,15 @@ type Steranko struct {
 // New returns a fully initialized Steranko instance, with HandlerFuncs that support all of your user authentication and authorization needs.
 func New(userService UserService, keyService KeyService, options ...Option) *Steranko {
 
+	// RULE: A missing service is replaced by one that refuses every request
+	if userService == nil {
+		userService = nilUserService{}
+	}
+
+	if keyService == nil {
+		keyService = nilKeyService{}
+	}
+
 	result := Steranko{
 		userService:          userService,
 		keyService:           keyService,
@@ -57,7 +66,18 @@ func New(userService UserService, keyService KeyService, options ...Option) *Ste
 // construction (via New, or immediately after) before the Steranko is shared
 // across goroutines.
 func (s *Steranko) WithOptions(options ...Option) {
+
+	if s == nil {
+		return
+	}
+
 	for _, option := range options {
+
+		// RULE: A nil Option has nothing to apply
+		if option == nil {
+			continue
+		}
+
 		option(s)
 	}
 }
@@ -75,6 +95,14 @@ func (s *Steranko) Context(ctx echo.Context) *Context {
 func (s *Steranko) GetAuthorization(request *http.Request) (jwt.Claims, error) {
 
 	const location = "steranko.GetAuthorization"
+
+	if s == nil {
+		return nil, derp.Internal(location, "Steranko must not be nil")
+	}
+
+	if request == nil {
+		return nil, derp.Internal(location, "Request must not be nil")
+	}
 
 	// Retrieve the cookie/header value from the request and parse it into claims
 	claims, err := s.parseToken(s.findAuthorization(request))
@@ -96,14 +124,20 @@ func (s *Steranko) parseToken(tokenString string) (jwt.Claims, error) {
 	// Both the active session cookie and a restored "-backup" session parse through here,
 	// so the same rigor applies to each. The raw token is kept out of every error detail
 	// because it is a bearer credential that must not leak into logs.
-	claims := s.userService.NewClaims()
-	token, err := jwt.ParseWithClaims(tokenString, claims, s.keyService.FindKey, JWTValidMethods())
+	claims := s.users().NewClaims()
+
+	// RULE: The parser writes into the claims, so it cannot be handed a nil
+	if claims == nil {
+		return nil, derp.Internal(location, "UserService returned no claims")
+	}
+
+	token, err := jwt.ParseWithClaims(tokenString, claims, s.keys().FindKey, JWTValidMethods())
 
 	if err != nil {
 		return nil, derp.Wrap(err, location, "Error parsing token")
 	}
 
-	if !token.Valid {
+	if token == nil || !token.Valid {
 		return nil, derp.Forbidden(location, "Token is invalid")
 	}
 

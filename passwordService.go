@@ -21,12 +21,29 @@ type PasswordService struct {
 // are provided, the default PasswordHasher (BCrypt) is used.
 func NewPasswordService(hashers ...PasswordHasher) PasswordService {
 
-	if len(hashers) == 0 {
-		hashers = []PasswordHasher{defaultPasswordHasher()}
+	result := make([]PasswordHasher, 0, len(hashers))
+
+	for index, hasher := range hashers {
+
+		// RULE: A nil primary becomes the default hasher, so that no legacy hasher is promoted
+		// into its place.  A nil legacy hasher is left out.
+		if hasher == nil {
+			if index == 0 {
+				result = append(result, defaultPasswordHasher())
+			}
+
+			continue
+		}
+
+		result = append(result, hasher)
+	}
+
+	if len(result) == 0 {
+		result = append(result, defaultPasswordHasher())
 	}
 
 	return PasswordService{
-		hashers: hashers,
+		hashers: result,
 	}
 }
 
@@ -64,6 +81,10 @@ func (service PasswordService) HashPassword(plaintext string) (string, error) {
 func (service PasswordService) SetPassword(user User, plaintext string) error {
 
 	const location = "steranko.PasswordService.SetPassword"
+
+	if user == nil {
+		return derp.Internal(location, "User must not be nil")
+	}
 
 	hashedValue, err := service.HashPassword(plaintext)
 

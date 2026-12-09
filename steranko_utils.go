@@ -11,19 +11,25 @@ import (
 
 // SetPassword hashes the provided plaintext password and sets it on the User.
 func (s *Steranko) SetPassword(user User, plaintext string) error {
-	return s.passwords.SetPassword(user, plaintext)
+	return s.Passwords().SetPassword(user, plaintext)
 }
 
 // ComparePassword tries to validate the plaintext password and hashedValue using
 // each of the configured password hashers.  See PasswordService.ComparePassword
 // for the full contract.
 func (s *Steranko) ComparePassword(plaintext string, hashedValue string) (bool, bool) {
-	return s.passwords.ComparePassword(plaintext, hashedValue)
+	return s.Passwords().ComparePassword(plaintext, hashedValue)
 }
 
 // Passwords returns the PasswordService that owns this Steranko's hasher chain,
 // for callers that need to hash or compare passwords outside of a signin flow.
 func (s *Steranko) Passwords() PasswordService {
+
+	// RULE: A nil Steranko answers with the zero PasswordService, which uses the default hasher
+	if s == nil {
+		return PasswordService{}
+	}
+
 	return s.passwords
 }
 
@@ -42,7 +48,7 @@ func (s *Steranko) authenticate(username string, password string, user User) err
 	}
 
 	// Try to load the User from the UserService
-	if err := s.userService.Load(username, user); err != nil {
+	if err := s.users().Load(username, user); err != nil {
 
 		if derp.IsNotFound(err) {
 
@@ -69,7 +75,7 @@ func (s *Steranko) authenticate(username string, password string, user User) err
 		// authenticated.  If we can't update it now (for some reason) then we'll get it soon.
 		if err := s.SetPassword(user, password); err == nil {
 
-			if err := s.userService.Save(user, "Password automatically upgraded by Steranko"); err != nil {
+			if err := s.users().Save(user, "Password automatically upgraded by Steranko"); err != nil {
 				derp.Report(derp.Wrap(err, location, "Unable to save User account after password upgrade", user.GetUsername()))
 			}
 		}

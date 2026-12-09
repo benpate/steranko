@@ -11,6 +11,10 @@ func (s *Steranko) PostPasswordUpdate(ctx echo.Context) error {
 
 	const location = "steranko.PostPasswordUpdate"
 
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return derp.Internal(location, "Steranko and Context must not be nil")
+	}
+
 	// Bind transaction information to the request body
 	txn := UpdatePasswordTransaction{}
 
@@ -19,7 +23,11 @@ func (s *Steranko) PostPasswordUpdate(ctx echo.Context) error {
 	}
 
 	// try to authenticate the user with their old password
-	user := s.userService.New()
+	user, err := s.newUser()
+
+	if err != nil {
+		return derp.Wrap(err, location, "Unable to create a User")
+	}
 
 	if err := s.authenticate(txn.Username, txn.OldPassword, user); err != nil {
 		return derp.Wrap(err, location, "Cannot authenticate user", txn.Username)
@@ -37,8 +45,8 @@ func (s *Steranko) PostPasswordUpdate(ctx echo.Context) error {
 		return derp.Wrap(err, location, "Unable to hash new password", txn.Username)
 	}
 
-	if err := s.userService.Save(user, "Steranko: User Requested Password Update"); err != nil {
-		return derp.Wrap(err, location, "Unable to save user record", user)
+	if err := s.users().Save(user, "Steranko: User Requested Password Update"); err != nil {
+		return derp.Wrap(err, location, "Unable to save user record", user.GetUsername())
 	}
 
 	// Silence means success.

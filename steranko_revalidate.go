@@ -101,6 +101,10 @@ func (s *Steranko) reissueClaims(previous jwt.Claims) (jwt.Claims, error) {
 
 	const location = "steranko.reissueClaims"
 
+	if previous == nil {
+		return nil, derp.Forbidden(location, "Session token cannot be revalidated (no claims)")
+	}
+
 	// Both the periodic revalidation path and the SignOut backup-restore path go through here,
 	// so a backed-up (masquerade) owner deleted or demoted during the excursion cannot return.
 	// Recover the stable identifier from the standard "sub" claim so we can re-load the user.
@@ -113,9 +117,13 @@ func (s *Steranko) reissueClaims(previous jwt.Claims) (jwt.Claims, error) {
 	// RULE: Re-load the user by their stable subject. A "not found" means the user was
 	// deleted/revoked; any other error is an infrastructure problem. Both reject (fail
 	// closed), but we report them distinctly for diagnostics.
-	user := s.userService.New()
+	user, err := s.newUser()
 
-	if err := s.userService.LoadBySubject(subject, user); err != nil {
+	if err != nil {
+		return nil, derp.Wrap(err, location, "Unable to create a User")
+	}
+
+	if err := s.users().LoadBySubject(subject, user); err != nil {
 
 		if derp.IsNotFound(err) {
 			return nil, derp.Forbidden(location, "Session is no longer valid", subject)
@@ -126,7 +134,7 @@ func (s *Steranko) reissueClaims(previous jwt.Claims) (jwt.Claims, error) {
 
 	// Rebuild the claims from the freshly loaded user, picking up any changes to their
 	// permissions/groups since the token was minted.
-	freshClaims, err := s.userService.Claims(user)
+	freshClaims, err := s.users().Claims(user)
 
 	if err != nil {
 		return nil, derp.Wrap(err, location, "Unable to rebuild session claims", subject)
@@ -134,6 +142,11 @@ func (s *Steranko) reissueClaims(previous jwt.Claims) (jwt.Claims, error) {
 
 	// Preserve any session-scoped claim state (e.g. a masquerade marker) that is not
 	// derived from the user record and would otherwise be dropped by the rebuild.
+	// RULE: A session is never re-minted from a UserService that returned no claims
+	if freshClaims == nil {
+		return nil, derp.Internal(location, "UserService returned no claims", subject)
+	}
+
 	if carrier, ok := freshClaims.(SessionCarrier); ok {
 		carrier.CarryForwardSessionState(previous)
 	}

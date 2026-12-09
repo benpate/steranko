@@ -19,6 +19,10 @@ func (ctx *Context) Authorization() (jwt.Claims, error) {
 
 	const location = "steranko.Context.Authorization"
 
+	if ctx == nil || ctx.steranko == nil || ctx.Context == nil {
+		return nil, derp.Internal(location, "Context was not created by Steranko")
+	}
+
 	// If we have already cached a claims value, then just use that
 	if ctx.claims != nil {
 		return ctx.claims, nil

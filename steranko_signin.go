@@ -16,6 +16,10 @@ func (s *Steranko) SigninFormPost(ctx echo.Context) (User, error) {
 
 	const location = "steranko.SigninFormPost"
 
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return nil, derp.Internal(location, "Steranko and Context must not be nil")
+	}
+
 	var txn SigninTransaction
 
 	// Collect values from the request body
@@ -33,17 +37,21 @@ func (s *Steranko) SigninFormPost(ctx echo.Context) (User, error) {
 	// knocking, turning a time-boxed lock into an indefinite one. The lock must be
 	// allowed to age out. IsSigninLocked owns any side effect it wants on this path
 	// (for example penalizing the requesting IP), because only it fires here.
-	if locked := s.signinService.IsSigninLocked(ctx.Request(), txn.Username); locked {
+	if locked := s.signins().IsSigninLocked(ctx.Request(), txn.Username); locked {
 		sleepRandom(1000, 2000) // (medium) random sleep to punish invalid signin attempts
 		return nil, derp.Forbidden(location, "Account locked. Please try again later.")
 	}
 
 	// Try to authenticate the user
-	user := s.userService.New()
+	user, err := s.newUser()
+
+	if err != nil {
+		return nil, derp.Wrap(err, location, "Unable to create a User")
+	}
 	if err := s.authenticate(txn.Username, txn.Password, user); err != nil {
 
 		// Log the failure
-		s.signinService.SigninFailure(ctx.Request(), txn.Username)
+		s.signins().SigninFailure(ctx.Request(), txn.Username)
 
 		sleepRandom(1000, 2000) // (medium) random sleep to punish invalid signin attempts
 		return nil, derp.Forbidden(location, "Invalid username/password.")
@@ -55,7 +63,7 @@ func (s *Steranko) SigninFormPost(ctx echo.Context) (User, error) {
 	}
 
 	// Log the successful signin
-	s.signinService.SigninSuccess(ctx.Request(), txn.Username)
+	s.signins().SigninSuccess(ctx.Request(), txn.Username)
 
 	// Success!
 	return user, nil
@@ -66,8 +74,12 @@ func (s *Steranko) SigninUser(ctx echo.Context, user User) error {
 
 	const location = "steranko.SigninUser"
 
+	if s == nil || ctx == nil || ctx.Request() == nil || user == nil {
+		return derp.Internal(location, "Steranko, Context, and User must not be nil")
+	}
+
 	// Create a new JWT claims object for the user
-	claims, err := s.userService.Claims(user)
+	claims, err := s.users().Claims(user)
 
 	if err != nil {
 		return derp.Wrap(err, location, "Unable to generate JSON Web Token claims")
@@ -93,6 +105,10 @@ func (s *Steranko) PushCookie(ctx echo.Context, claims jwt.Claims) error {
 
 	const location = "steranko.PushCookie"
 
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return derp.Internal(location, "Steranko and Context must not be nil")
+	}
+
 	// This is the mechanism behind masquerade: a domain owner PushCookies to act as another
 	// user, and signing out pops back. Ordinary sign-in/revalidation use SetCookie (no stack).
 	// Preserve the current session in the backup slot BEFORE it is overwritten.
@@ -111,6 +127,10 @@ func (s *Steranko) PushCookie(ctx echo.Context, claims jwt.Claims) error {
 func (s *Steranko) SetCookie(ctx echo.Context, claims jwt.Claims) error {
 
 	const location = "steranko.SetCookie"
+
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return derp.Internal(location, "Steranko and Context must not be nil")
+	}
 
 	// Create the JWT Token
 	token, err := s.CreateJWT(claims)
@@ -153,12 +173,16 @@ func (s *Steranko) CreateJWT(claims jwt.Claims) (string, error) {
 
 	const location = "steranko.CreateJWT"
 
+	if s == nil || claims == nil {
+		return "", derp.Internal(location, "Steranko and claims must not be nil")
+	}
+
 	// Create a new JWT token with specified claims
 	token := jwt.New(jwt.SigningMethodHS512)
 	token.Claims = claims
 
 	// Get the signing key from the KeyService
-	keyID, key, err := s.keyService.GetCurrentKey()
+	keyID, key, err := s.keys().GetCurrentKey()
 
 	if err != nil {
 		return "", derp.Wrap(err, location, "Error getting key from JSON Web Token")
@@ -182,15 +206,21 @@ func (s *Steranko) ValidatePassword(plaintext string) error {
 
 	const location = "steranko.ValidatePassword"
 
+	if s == nil {
+		return derp.Internal(location, "Steranko must not be nil")
+	}
+
 	// Validate the schema (size, composition, etc).
-	// The first return value reports whether Validate coerced the value; a
-	// password is checked, never mutated, so it is deliberately discarded.
 	if err := s.passwordSchema.Validate(plaintext); err != nil {
 		return derp.Wrap(err, location, "Password does not meet requirements")
 	}
 
 	// Validate other password rules (complex functions, external services)
 	for _, rule := range s.passwordRules {
+
+		if rule == nil {
+			continue
+		}
 		if ok, message := rule.ValidatePassword(plaintext); !ok {
 			return derp.BadRequest(location, message)
 		}

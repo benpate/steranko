@@ -1,6 +1,7 @@
 package steranko
 
 import (
+	"github.com/benpate/derp"
 	"github.com/labstack/echo/v4"
 )
 
@@ -14,6 +15,13 @@ func Middleware(factory Factory) echo.MiddlewareFunc {
 
 		// this handles the specific request
 		return func(ctx echo.Context) error {
+
+			const location = "steranko.Middleware"
+
+			// RULE: With no Factory there is no Steranko to authorize the request
+			if factory == nil {
+				return derp.Internal(location, "Factory must not be nil")
+			}
 
 			// find the correct steranko instance
 			s, err := factory.Steranko(ctx)

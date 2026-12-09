@@ -8,6 +8,11 @@ import (
 // restored -- the caller "popped back" -- and FALSE if the browser is now fully signed out.
 func (s *Steranko) SignOut(ctx echo.Context) bool {
 
+	// RULE: With no Steranko or no Context there is no session to end
+	if s == nil || ctx == nil || ctx.Request() == nil {
+		return false
+	}
+
 	name := cookieName(ctx.Request())
 	backupName := name + "-backup"
 

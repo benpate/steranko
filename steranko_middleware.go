@@ -1,11 +1,21 @@
 package steranko
 
-import "github.com/labstack/echo/v4"
+import (
+	"github.com/benpate/derp"
+	"github.com/labstack/echo/v4"
+)
 
 // Middleware wraps the original echo context with the Steranko context.
 func (s *Steranko) Middleware(next echo.HandlerFunc) echo.HandlerFunc {
 
 	return func(ctx echo.Context) error {
+
+		const location = "steranko.Middleware"
+
+		// RULE: A request with no Steranko, no Context, or no next handler goes no further
+		if s == nil || ctx == nil || ctx.Request() == nil || next == nil {
+			return derp.Internal(location, "Steranko, Context, and next handler must not be nil")
+		}
 
 		// Verify that the request is valid
 		if err := s.ApproveRequest(ctx); err != nil {
