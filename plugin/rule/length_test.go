@@ -71,3 +71,22 @@ func TestLength(t *testing.T) {
 		}
 	}
 }
+
+// TestLength_CountsRunes verifies that MinLength counts characters, not the bytes that encode them.
+func TestLength_CountsRunes(t *testing.T) {
+
+	plugin := MinLength(4)
+
+	// Four characters, eight bytes: long enough
+	ok, _ := plugin.ValidatePassword("éééé")
+	assert.True(t, ok)
+
+	// Three characters, nine bytes: too short
+	ok, message := plugin.ValidatePassword("日本語")
+	assert.False(t, ok)
+	assert.Equal(t, "Password must be at least 4 characters long", message)
+
+	// Two characters above U+FFFF, eight bytes: too short
+	ok, _ = plugin.ValidatePassword("😀😀")
+	assert.False(t, ok)
+}

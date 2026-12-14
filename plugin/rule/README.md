@@ -4,7 +4,7 @@
 
 Each rule is a named integer (or regex) type so it carries its threshold inline:
 
-- `MinLength(n)` — minimum character count.
+- `MinLength(n)` — minimum character count, in runes, which is how `schema.String` counts too.
 - `MinUppercase(n)`, `MinLowercase(n)`, `MinDigits(n)`, `MinSymbols(n)` — minimum count of each character class.
 - `MinComplexity(n)` — minimum number of possible password combinations (an entropy-style floor).
 

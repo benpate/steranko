@@ -32,3 +32,5 @@
 - **A nil hasher is never promoted around.** `NewPasswordService(nil, legacy)` puts the default hasher first and keeps `legacy` as a legacy hasher. Dropping the nil would make the legacy hasher the primary, and every new password would be stored in the old format.
 
 - **A typed nil still panics.** A nil pointer stored in a `UserService`, `PasswordHasher`, or `PasswordRule` value is not equal to nil, so no guard here catches it.
+
+- **Every password length counts runes (`utf8.RuneCountInString`), never bytes.** rosetta's `schema.String` counts runes, so `rule.MinLength` must too, or `PasswordPolicy` publishes a limit that `ValidatePassword` does not enforce.

@@ -1,8 +1,11 @@
 package rule
 
-import "fmt"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
-// MinLength is a Plugin that validates the minimum length of passwords
+// MinLength is a Plugin that validates the minimum length of passwords, counted in characters (runes)
 type MinLength int
 
 // ID returns a string that uniquely identifies this plugin.
@@ -19,7 +22,7 @@ func (rule MinLength) PasswordRuleDescription() string {
 // ValidatePassword verifies that a password matches a rule, or returns a localized, human-friendly error message explaining the problem.
 func (rule MinLength) ValidatePassword(password string) (OK bool, message string) {
 
-	if len(password) >= int(rule) {
+	if utf8.RuneCountInString(password) >= int(rule) {
 		return true, ""
 	}
 
