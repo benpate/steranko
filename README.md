@@ -37,6 +37,16 @@ e.POST("/signout", func(ctx echo.Context) error {
 e.GET("/profile", profileHandler, s.Middleware)
 ```
 
+## Password policy
+
+`ValidatePassword` checks a new password against the password schema and every configured `PasswordRule`. `PasswordPolicy()` publishes the same requirements so that a form can show them before the user submits:
+
+- **`MinLength` and `MaxLength`** come from the schema and any `rule.MinLength`, and are counted in characters (runes).
+- **`MinUppercase`, `MinLowercase`, `MinDigits`, and `MinSymbols`** come from the bundled `rule` types. The strictest value of each kind wins.
+- **`Descriptions`** holds one line per requirement. A rule the browser cannot check, such as `haveibeenpwned` or `rule.MinComplexity`, appears only here.
+
+`ValidatePassword` remains the authoritative check, so a server must still report its message.
+
 ## DO NOT USE
 
 This project is a work-in-progress, and should NOT be used by ANYONE, for ANY PURPOSE, under ANY CIRCUMSTANCES.  It is GUARANTEED to blow up your computer, send your cat into an infinite loop, and combine your hot and cold laundry into a single cycle.

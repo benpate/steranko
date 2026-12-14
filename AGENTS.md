@@ -34,3 +34,5 @@
 - **A typed nil still panics.** A nil pointer stored in a `UserService`, `PasswordHasher`, or `PasswordRule` value is not equal to nil, so no guard here catches it.
 
 - **Every password length counts runes (`utf8.RuneCountInString`), never bytes.** rosetta's `schema.String` counts runes, so `rule.MinLength` must too, or `PasswordPolicy` publishes a limit that `ValidatePassword` does not enforce.
+
+- **`PasswordPolicy` reads the bundled rules by a type switch on their concrete types.** A rule in `plugin/rule` whose limit a browser can check needs a field and a case there; any other rule publishes only its description. The rules cannot implement an interface from this package, because this package's tests import `plugin/rule`.
