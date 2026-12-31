@@ -8,7 +8,7 @@ require (
 	github.com/benpate/derp v0.51.0
 	github.com/benpate/exp v0.12.0
 	github.com/benpate/remote v0.33.0
-	github.com/benpate/rosetta v0.58.0
+	github.com/benpate/rosetta v0.59.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/labstack/echo/v4 v4.16.6
 	github.com/stretchr/testify v1.12.1
